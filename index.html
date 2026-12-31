@@ -348,7 +348,7 @@ if(!musicOn)document.querySelector('.mbtn').textContent='🔇';
 document.getElementById('vs').value=volS;document.getElementById('vm').value=volM;
 </script>
 <script>
-// ===== УВЕРНИСЬ 3.0.3 · ONLINE / MULTIPLAYER / CLOUD =====
+// ===== УВЕРНИСЬ 3.0.7 · ONLINE / MULTIPLAYER / CLOUD =====
 (()=>{'use strict';
 const SB_URL='https://hiztcdgjoklvtffydhel.supabase.co';
 const SB_KEY='sb_publishable_pr9m33RX9Sw9QlNIa7pRSQ_wWfUXQiH';
@@ -720,8 +720,9 @@ function mpAddBall(type,px,py){
 function mpAddStar(){mp.goldStars.push({x:rnd(30,W-30),y:rnd(60,H-30),t:Math.random()*6})}
 function mpSendInput(){
   if(!mp.active||!me)return;
-  const now=performance.now(),dt=Math.max(.016,Math.min(.25,(now-mp.lastInputAt)/1000));mp.lastInputAt=now;
-  if(now-mp.lastSend<60)return;mp.lastSend=now;
+  const now=performance.now();
+  if(now-mp.lastSend<40)return;
+  const dt=Math.max(.016,Math.min(.25,(now-(mp.lastSend||now-40))/1000));mp.lastSend=now;mp.lastInputAt=now;
   const own=mp.players[me.id];if(!own||!own.alive)return;
   try{mp.channel&&mp.channel.send({type:'broadcast',event:'input',payload:{uid:me.id,x:R2(own.tx/W,5),y:R2(own.ty/H,5),normalized:true,r:own.r,seq:++mp.seq,dt:R2(dt,3)}})}catch(e){}
 }
@@ -771,7 +772,8 @@ function applySnapshot(s){
   for(const a of s.players){
     let pl=mp.players[a[0]];
     if(!pl){pl=mpAddPlayer({user_id:a[0],nickname:a[18],color:a[16],skin:a[17]},!!a[19]);mp.players[a[0]]=pl}
-    pl.x=a[1];pl.y=a[2];pl.tx=a[1];pl.ty=a[2];pl.r=a[3];pl.score=a[4];pl.stars=a[5];
+    if(pl.id===me.id||!mp.started||Math.hypot(pl.x-a[1],pl.y-a[2])>100){pl.x=a[1];pl.y=a[2]}
+    if(pl.id!==me.id||!Number.isFinite(pl.tx)){pl.tx=a[1];pl.ty=a[2]}pl.r=a[3];pl.score=a[4];pl.stars=a[5];
     pl.alive=!!a[6];pl.shield=!!a[7];pl.inv=a[8];
     ['slow','mag','mini','freeze','double','ghost','repel'].forEach((k,i)=>pl.eff[k]=a[9+i]||0);
     pl.color=a[16];pl.skin=a[17];pl.nick=a[18];pl.isBot=!!a[19];pl.rank=a[20]||0;
@@ -927,7 +929,7 @@ function mpRender(dt){
 function mpFrame(dt,now){
   if(!mp.active)return;
   mpLocalMove(dt);
-  if(mp.isHost){mpHostStep(dt);if(now-mp.lastSnap>=100){mp.lastSnap=now;sendWorld()}}
+  if(mp.isHost){mpHostStep(dt);if(now-mp.lastSnap>=65){mp.lastSnap=now;sendWorld()}}
   else{mpSendInput();mpClientStep(dt)}
   if(mp.target||mp.isHost)mpRender(dt);else{ui.textContent='Ожидание синхронизации с хостом…';}
   if(theme==='chameleon'||mp.mode==='chameleon')applyMenuTheme();
