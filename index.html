@@ -269,7 +269,7 @@ let lastThemePaint=0;
 function loop(now){
  if((theme==='chameleon'||(mode==='chameleon'&&state==='play')) && now-lastThemePaint>100){applyMenuTheme();lastThemePaint=now;}
   const dt=Math.min(.05,(now-last)/1000||0);last=now;
-  if(window.Online&&Online.mp.active){Online.mpFrame(dt,now);requestAnimationFrame(loop);return;}
+  if(window.Online&&Online.mp.active){try{Online.mpFrame(dt,now)}catch(e){console.error('[Match]',e)}finally{requestAnimationFrame(loop)}return;}
   x.setTransform(1,0,0,1,0,0);x.fillStyle=state==='play'&&arena&&mode!=='chameleon'&&theme==='0'?`hsl(${arena*137.508%360},45%,12%)`:bgCol();x.fillRect(0,0,W,H);
   if(shake>0){x.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake=Math.max(0,shake-dt*40)}
   if(state==='play'){
@@ -638,7 +638,7 @@ function watchLobby(rid){
       .on('postgres_changes',{event:'*',schema:'public',table:'room_players',filter:'room_id=eq.'+rid},()=>refreshRoom())
       .on('postgres_changes',{event:'INSERT',schema:'public',table:'room_messages',filter:'room_id=eq.'+rid},()=>refreshMessages())
       .on('postgres_changes',{event:'UPDATE',schema:'public',table:'rooms',filter:'id=eq.'+rid},p=>{
-        if(p.new&&p.new.status==='playing'&&!mp.active)startMatch();
+        if(p.new&&p.new.status==='playing'&&!mp.active)refreshRoom();
         else if(p.new&&p.new.status==='waiting'&&mp.active)returnToLobby();
         else refreshRoom();})
       .subscribe();
@@ -661,7 +661,7 @@ async function startRoom(){
   if(!room)return;
   try{
     if(botCount&&room.host_id===me?.id)await rpc('uv_room_bots',{p_room:room.id,p_bots:botCount}).catch(()=>{});
-    await rpc('uv_start_room',{p_room:room.id});
+    room=await rpc('uv_start_room',{p_room:room.id});
     await startMatch();
   }catch(e){toast('Не удалось начать: '+(e.message||'ошибка'))}
 }
@@ -695,12 +695,13 @@ async function startMatch(){
   if(!reuse){
     mp.channel=onlineDB.channel('uv-match-'+room.id);
     mp.channelRoom=room.id;
-    mp.channel.on('broadcast',e=>onMatchEvent(e.event,e.payload)).subscribe();
+    mp.channel.on('broadcast',{event:'*'},e=>onMatchEvent(e.event,e.payload)).subscribe(status=>{if(status==='SUBSCRIBED'&&mp.isHost)sendWorld()});
   }
   mode=mp.mode;balls=mp.balls;goldStars=mp.goldStars;pw=mp.pw;parts=[];trail=[];
   state='play';menu.style.display='none';last=performance.now();playMusic();
   const own=mp.players[me.id];
   if(own){p={x:own.x,y:own.y,r:10};target=null}
+  for(const pl of Object.values(mp.players)){pl.tx=pl.x;pl.ty=pl.y;}
   if(isHost){mpInitWorld();sendWorld()}
 }
 function mpInitWorld(){
@@ -722,11 +723,11 @@ function mpSendInput(){
   const now=performance.now(),dt=Math.max(.016,Math.min(.25,(now-mp.lastInputAt)/1000));mp.lastInputAt=now;
   if(now-mp.lastSend<60)return;mp.lastSend=now;
   const own=mp.players[me.id];if(!own||!own.alive)return;
-  try{mp.channel&&mp.channel.send({type:'broadcast',event:'input',payload:{uid:me.id,x:R2(own.tx),y:R2(own.ty),r:own.r,seq:++mp.seq,dt:R2(dt,3)}})}catch(e){}
+  try{mp.channel&&mp.channel.send({type:'broadcast',event:'input',payload:{uid:me.id,x:R2(own.tx/W,5),y:R2(own.ty/H,5),normalized:true,r:own.r,seq:++mp.seq,dt:R2(dt,3)}})}catch(e){}
 }
 function mpApplyInput(d){
   const pl=mp.players[d.uid];if(!pl||!pl.alive)return;
-  const x=+d.x,y=+d.y,seq=+d.seq;
+  const x=+d.x*(d.normalized?W:1),y=+d.y*(d.normalized?H:1),seq=+d.seq;
   if(!Number.isFinite(x)||!Number.isFinite(y)||!(seq>pl.seq))return;
   pl.seq=seq;pl.lastInputAt=performance.now();
   const maxStep=480*clamp(+d.dt||.066,.016,.25)+10,dx=x-pl.x,dy=y-pl.y,dist=Math.hypot(dx,dy);
@@ -744,7 +745,7 @@ function mpBotAI(pl,dt){
 }
 function mpSnapshot(){
   const P=Object.values(mp.players);
-  return {v:1,seq:++mp.snapSeq,mode:mp.mode,level:mp.level,dl:mp.dl,time:R2(mp.time,2),dur:mp.dur===Infinity?0:R2(mp.dur,1),
+  return {v:1,w:W,h:H,seq:++mp.snapSeq,mode:mp.mode,level:mp.level,dl:mp.dl,time:R2(mp.time,2),dur:mp.dur===Infinity?0:R2(mp.dur,1),
     eventKind:mp.eventKind,eventLeft:R2(mp.eventLeft,1),
     balls:mp.balls.map(b=>[R2(b.x),R2(b.y),R2(b.r),b.type,R2(b.f,2),R2(b.age,1)]),
     stars:mp.goldStars.map(s=>[R2(s.x),R2(s.y),R2(s.t,1)]),
@@ -759,9 +760,10 @@ function sendWorld(){
 }
 function applySnapshot(s){
   if(!s||!mp.active||s.seq<=mp.snapSeq&&mp.target)return;
+  const sx=W/(s.w||W),sy=H/(s.h||H);s={...s,balls:s.balls.map(a=>[a[0]*sx,a[1]*sy,...a.slice(2)]),stars:s.stars.map(a=>[a[0]*sx,a[1]*sy,...a.slice(2)]),pw:s.pw.map(a=>[a[0],a[1]*sx,a[2]*sy,...a.slice(3)]),players:s.players.map(a=>[a[0],a[1]*sx,a[2]*sy,...a.slice(3)])};
   mp.snapSeq=s.seq;mp.target=s;
   if(!mp.started){mp.started=true;mp.mode=s.mode;mp.level=s.level;mp.dl=s.dl}
-  mp.time=s.time;mp.level=s.level;mp.dl=s.dl;mp.dur=s.dur?Infinity:s.dur;
+  mp.time=s.time;mp.level=s.level;mp.dl=s.dl;mp.dur=s.dur||Infinity;
   mp.eventKind=s.eventKind||'';mp.eventLeft=s.eventLeft||0;
   mp.balls=s.balls.map(a=>({x:a[0],y:a[1],r:a[2],type:a[3],f:a[4],age:a[5]}));
   mp.goldStars=s.stars.map(a=>({x:a[0],y:a[1],t:a[2]}));
@@ -927,7 +929,7 @@ function mpFrame(dt,now){
   mpLocalMove(dt);
   if(mp.isHost){mpHostStep(dt);if(now-mp.lastSnap>=100){mp.lastSnap=now;sendWorld()}}
   else{mpSendInput();mpClientStep(dt)}
-  if(mp.target||mp.isHost)mpRender(dt);
+  if(mp.target||mp.isHost)mpRender(dt);else{ui.textContent='Ожидание синхронизации с хостом…';}
   if(theme==='chameleon'||mp.mode==='chameleon')applyMenuTheme();
 }
 
