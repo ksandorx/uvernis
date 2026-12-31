@@ -619,8 +619,7 @@ async function refreshRoom(){
     if(own){ready=!!own.ready;if(own.user_id!==room.host_id&&!mp.active)botCount=0}
     if(room.status==='playing'&&!mp.active){startMatch();return}
     if(room.status==='waiting'&&mp.active){returnToLobby();return}
-    if(!mp.active&&state==='menu'&&$('lStart')!==null){
-      const sig=lobbySig();
+if(!mp.active&&state==='menu'&&room){      const sig=lobbySig();
       if(sig!==lastLobbySig){lastLobbySig=sig;renderLobby(room.mode)}
     }
   }catch(e){netError(e)}
