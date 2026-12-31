@@ -457,8 +457,7 @@ async function loadProfile(){
       try{localStorage.setItem('uv_theme_v3',theme)}catch(e){}
     }else saveProfile();
     syncAchievements();
-    if(state==='menu'&&!mp.active)mainMenu(-1);
-    setNet(netStatus);
+if(state==='menu'&&!mp.active&&!room&&!$('lCreate'))mainMenu(-1);    setNet(netStatus);
   }catch(e){netError(e)}
 }
 function onRunStart(){if(!mp.active)return}
